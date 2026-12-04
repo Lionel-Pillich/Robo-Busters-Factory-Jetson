@@ -1,0 +1,6 @@
+# Intel RealSense (alle Modelle)
+SUBSYSTEMS=="usb", ATTRS{idVendor}=="8086", MODE:="0666", GROUP:="plugdev"
+# Feetech/ST3215 Bus-Boards (USB-CDC, /dev/ttyACM*)
+SUBSYSTEM=="tty", KERNEL=="ttyACM*", MODE:="0666", GROUP:="dialout"
+# Slamtec RPLidar C1 (CP2102N) -> /dev/rplidar
+SUBSYSTEM=="tty", ATTRS{idVendor}=="10c4", ATTRS{idProduct}=="ea60", MODE:="0666", GROUP:="dialout", SYMLINK+="rplidar"

@@ -1,0 +1,11 @@
+vendor/
+bin/
+logs/
+.venv/
+__pycache__/
+*.pyc
+*.log
+*.jpg
+station/station_data/
+gateway/config.json
+.DS_Store

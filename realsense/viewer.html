@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RealSense Live</title>
+<style>
+:root { --bg: #f5f6f8; --card: #fff; --text: #1b1f24; --muted: #616a75; --line: #dde1e6; --err: #b91c1c; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --bg: #111418; --card: #1a1f25; --text: #e7eaee; --muted: #9aa4af; --line: #2c333b; --err: #f87171; }
+}
+body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+main { max-width: 1320px; margin: 0 auto; padding: 20px 16px; }
+h1 { font-size: 20px; margin: 0 0 4px; }
+.sub { color: var(--muted); margin: 0 0 14px; font-size: 13px; }
+.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+@media (max-width: 760px) { .grid { grid-template-columns: 1fr; } }
+figure { margin: 0; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 8px; position: relative; }
+figure img { width: 100%; display: block; border-radius: 6px; cursor: crosshair; background: #000; aspect-ratio: 4/3; }
+figcaption { font-size: 13px; color: var(--muted); padding: 6px 2px 0; }
+.dot { position: absolute; width: 14px; height: 14px; margin: -7px 0 0 -7px; border: 2px solid #fff; border-radius: 50%; box-shadow: 0 0 0 2px #000; pointer-events: none; display: none; }
+#out { margin-top: 12px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px; font-variant-numeric: tabular-nums; }
+.err { color: var(--err); }
+</style>
+</head>
+<body>
+<main>
+  <h1>RealSense Live</h1>
+  <p class="sub" id="info">verbinde …</p>
+  <div class="grid">
+    <figure><img id="color" alt="Farbbild"><div class="dot" id="d1"></div><figcaption>Farbe</figcaption></figure>
+    <figure><img id="depth" alt="Tiefenbild"><div class="dot" id="d2"></div><figcaption>Tiefe (nah = rot, fern = blau, schwarz = keine Messung)</figcaption></figure>
+  </div>
+  <div id="out">In ein Bild klicken, um Abstand und 3D-Punkt zu messen.</div>
+</main>
+<script>
+var W = 640, H = 480, mark = null;
+function $(id) { return document.getElementById(id); }
+function refresh(id, url) {
+  var img = $(id), next = new Image();
+  next.onload = function () { img.src = next.src; setTimeout(function () { refresh(id, url); }, 66); };
+  next.onerror = function () { setTimeout(function () { refresh(id, url); }, 1000); };
+  next.src = url + "?t=" + Date.now();
+}
+function info() {
+  fetch("api/info").then(function (r) { return r.json(); }).then(function (j) {
+    if (j.device && j.device.width) { W = j.device.width; H = j.device.height; }
+    $("info").innerHTML = j.ok
+      ? j.device.name + " · S/N " + j.device.serial + " · FW " + j.device.firmware + " · USB " + j.device.usb + " · " + W + "×" + H
+      : '<span class="err">' + (j.error || "warte auf Bild …") + "</span>";
+  }).catch(function () { $("info").innerHTML = '<span class="err">Dienst nicht erreichbar</span>'; });
+}
+function place() {
+  ["d1", "d2"].forEach(function (d, i) {
+    var img = $(i ? "depth" : "color"), dot = $(d);
+    if (!mark) { dot.style.display = "none"; return; }
+    dot.style.display = "block";
+    dot.style.left = (img.offsetLeft + mark.x / W * img.clientWidth) + "px";
+    dot.style.top = (img.offsetTop + mark.y / H * img.clientHeight) + "px";
+  });
+}
+function click(e) {
+  var r = e.target.getBoundingClientRect();
+  var x = Math.round((e.clientX - r.left) / r.width * W), y = Math.round((e.clientY - r.top) / r.height * H);
+  mark = {x: x, y: y}; place();
+  fetch("api/point?x=" + x + "&y=" + y).then(function (r) { return r.json(); }).then(function (p) {
+    if (p.error) { $("out").innerHTML = '<span class="err">' + p.error + "</span>"; return; }
+    $("out").textContent = p.depth_m == null ? "Pixel (" + x + ", " + y + "): " + p.hinweis
+      : "Pixel (" + x + ", " + y + ") · Abstand " + (p.depth_m * 100).toFixed(1) + " cm · Punkt X " + (p.point_m[0] * 100).toFixed(1) +
+        " cm, Y " + (p.point_m[1] * 100).toFixed(1) + " cm, Z " + (p.point_m[2] * 100).toFixed(1) + " cm (Kamera: X rechts, Y unten, Z vorn)";
+  });
+}
+$("color").onclick = click; $("depth").onclick = click;
+window.addEventListener("resize", place);
+refresh("color", "api/color.jpg"); refresh("depth", "api/depth.jpg");
+info(); setInterval(info, 3000);
+</script>
+</body>
+</html>

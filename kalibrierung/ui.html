@@ -1,0 +1,321 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ElRobot Kalibrierung</title>
+<style>
+:root {
+  --bg: #f5f6f8; --card: #ffffff; --text: #1b1f24; --muted: #616a75; --line: #dde1e6;
+  --accent: #2563eb; --accent-text: #fff; --ok: #15803d; --ok-bg: #dcfce7; --warn: #b45309; --warn-bg: #fef3c7;
+  --err: #b91c1c; --err-bg: #fee2e2; --track: #e7eaee; --range: #93c5fd; --range-ok: #86efac; --marker: #1b1f24;
+  --moving: #eff6ff;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #111418; --card: #1a1f25; --text: #e7eaee; --muted: #9aa4af; --line: #2c333b;
+    --accent: #3b82f6; --ok: #4ade80; --ok-bg: #14301f; --warn: #fbbf24; --warn-bg: #3a2c0c;
+    --err: #f87171; --err-bg: #3b1515; --track: #262d35; --range: #1e40af; --range-ok: #166534; --marker: #e7eaee;
+    --moving: #172033;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text);
+  font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif; }
+main { max-width: 980px; margin: 0 auto; padding: 20px 16px 60px; }
+h1 { font-size: 22px; margin: 0 0 4px; }
+.sub { color: var(--muted); margin: 0 0 18px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px; margin-bottom: 14px; }
+.card h2 { font-size: 16px; margin: 0 0 10px; display: flex; gap: 8px; align-items: center; }
+.num { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%;
+  background: var(--track); font-size: 13px; font-weight: 600; }
+.done .num { background: var(--ok); color: #fff; }
+.disabled { opacity: .5; pointer-events: none; }
+.row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+label { color: var(--muted); font-size: 13px; }
+select, input[type=text] { font: inherit; padding: 7px 9px; border: 1px solid var(--line); border-radius: 7px;
+  background: var(--card); color: var(--text); min-width: 0; }
+input[type=text] { width: 260px; max-width: 100%; }
+button { font: inherit; padding: 8px 14px; border-radius: 7px; border: 1px solid var(--line); background: var(--card);
+  color: var(--text); cursor: pointer; }
+button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+button.small { padding: 3px 9px; font-size: 13px; }
+button:disabled { opacity: .5; cursor: default; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.seg button { border: 0; border-radius: 0; }
+.seg button.on { background: var(--accent); color: var(--accent-text); }
+.note { padding: 9px 12px; border-radius: 7px; margin: 10px 0 0; font-size: 14px; }
+.note.warn { background: var(--warn-bg); color: var(--warn); }
+.note.err { background: var(--err-bg); color: var(--err); }
+.note.ok { background: var(--ok-bg); color: var(--ok); }
+.status { color: var(--muted); font-size: 13px; }
+table { width: 100%; border-collapse: collapse; }
+th { text-align: left; font-size: 12px; color: var(--muted); font-weight: 500; padding: 6px 6px; border-bottom: 1px solid var(--line); }
+td { padding: 8px 6px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+tr.moving td { background: var(--moving); }
+.bar { position: relative; height: 14px; background: var(--track); border-radius: 7px; min-width: 140px; }
+.bar .rng { position: absolute; top: 0; bottom: 0; background: var(--range); border-radius: 7px; }
+.bar .rng.ok { background: var(--range-ok); }
+.bar .mk { position: absolute; top: -3px; bottom: -3px; width: 3px; margin-left: -1px; background: var(--marker); border-radius: 2px; }
+.mono { font-variant-numeric: tabular-nums; }
+.badge { font-size: 12px; padding: 2px 8px; border-radius: 10px; white-space: nowrap; }
+.badge.ok { background: var(--ok-bg); color: var(--ok); }
+.badge.todo { background: var(--track); color: var(--muted); }
+.badge.warn { background: var(--warn-bg); color: var(--warn); }
+.progress { font-weight: 600; }
+ul.files { list-style: none; padding: 0; margin: 8px 0 0; }
+ul.files li { display: flex; gap: 10px; align-items: center; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.hide { display: none !important; }
+@media (max-width: 640px) { .col-pos, .col-volt { display: none; } .bar { min-width: 80px; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>ElRobot Kalibrierung</h1>
+  <p class="sub">Gelenke von Hand bis zu den Anschlägen bewegen. Das Programm bewegt keinen Motor.</p>
+
+  <!-- 1 Verbinden -->
+  <section class="card" id="s1">
+    <h2><span class="num">1</span> Verbinden</h2>
+    <div class="row" style="margin-bottom:10px">
+      <div class="seg">
+        <button id="mDirect" class="on">Direkt (USB)</button>
+        <button id="mStation">Über Station</button>
+      </div>
+      <span class="status" id="platform"></span>
+    </div>
+    <div id="directBox" class="row">
+      <label for="port">Port</label>
+      <select id="port"></select>
+      <button id="refresh" class="small">Neu suchen</button>
+    </div>
+    <div id="stationBox" class="row hide">
+      <label for="url">Station</label>
+      <input type="text" id="url" value="ws://localhost:18889/api">
+    </div>
+    <div class="row" style="margin-top:12px">
+      <button class="primary" id="connect">Verbinden</button>
+      <button id="disconnect" class="hide">Trennen</button>
+      <span class="status" id="connInfo"></span>
+    </div>
+    <div id="modeHint" class="status" style="margin-top:8px"></div>
+    <div id="connMsg"></div>
+  </section>
+
+  <!-- 2 Vorbereiten -->
+  <section class="card disabled" id="s2">
+    <h2><span class="num">2</span> Vorbereiten</h2>
+    <p style="margin:0 0 10px">Die Motoren werden <b>kraftlos</b> geschaltet und die alte Kalibrierung (Offset) wird auf 0 gesetzt.
+      <b>Arm vorher festhalten oder ablegen</b>, sonst fällt er herunter.</p>
+    <div class="row">
+      <button class="primary" id="prepare">Arm halte ich fest – Motoren kraftlos schalten</button>
+    </div>
+    <div id="prepMsg"></div>
+  </section>
+
+  <!-- 3 Gelenke -->
+  <section class="card disabled" id="s3">
+    <h2><span class="num">3</span> Gelenke abfahren <span class="progress" id="progress"></span></h2>
+    <p style="margin:0 0 10px">Jedes Gelenk langsam bis zum einen und dann bis zum anderen <b>Anschlag</b> bewegen. Der blaue Balken zeigt den bisher
+      abgefahrenen Bereich, er wird grün, sobald genug bewegt wurde. Die Zeile, die sich gerade bewegt, ist hervorgehoben.
+      Gelenk falsch erwischt? „Neu“ setzt nur diese Zeile zurück.</p>
+    <table>
+      <thead><tr><th>Motor</th><th>Bereich</th><th class="col-pos">Position</th><th>Spanne</th><th class="col-volt">Spannung</th><th>Status</th><th></th></tr></thead>
+      <tbody id="joints"></tbody>
+    </table>
+  </section>
+
+  <!-- 4 Abschliessen -->
+  <section class="card disabled" id="s4">
+    <h2><span class="num">4</span> Übernehmen</h2>
+    <div class="row">
+      <button class="primary" id="save">Als Datei speichern</button>
+      <button class="primary hide" id="freeze">In Station einfrieren</button>
+    </div>
+    <p class="status" id="finishHint" style="margin:8px 0 0"></p>
+    <div id="finMsg"></div>
+  </section>
+
+  <!-- Gespeicherte Dateien -->
+  <section class="card" id="sFiles">
+    <h2>Gespeicherte Kalibrierungen</h2>
+    <p class="status" style="margin:0">Liegen im Ordner <code>kalibrierungen/</code>. Eine unter Windows gemessene Datei kann später über die Station übernommen werden.</p>
+    <ul class="files" id="files"></ul>
+  </section>
+</main>
+
+<script>
+var mode = "direct", state = null, prevPos = {}, movingUntil = {};
+function $(id) { return document.getElementById(id); }
+function note(el, cls, text) { $(el).innerHTML = text ? '<div class="note ' + cls + '">' + esc(text) + '</div>' : ""; }
+function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]; }); }
+
+function api(path, body) {
+  var opt = body === undefined ? {} : {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)};
+  return fetch(path, opt).then(function (r) {
+    return r.json().then(function (j) { if (!r.ok) { var e = new Error(j.error || r.statusText); e.kind = j.kind; throw e; } return j; });
+  });
+}
+
+function setMode(m) {
+  mode = m;
+  $("mDirect").classList.toggle("on", m === "direct");
+  $("mStation").classList.toggle("on", m === "station");
+  $("directBox").classList.toggle("hide", m !== "direct");
+  $("stationBox").classList.toggle("hide", m !== "station");
+  $("modeHint").textContent = m === "direct"
+    ? "Funktioniert auf Windows, macOS und Jetson. Die NormaCore-Station muss dafür beendet sein (sie belegt sonst den Port)."
+    : "Für macOS/Jetson mit laufender Station. Das Ergebnis wird direkt in der Station eingefroren und ist sofort für die IK-API nutzbar.";
+}
+$("mDirect").onclick = function () { setMode("direct"); };
+$("mStation").onclick = function () { setMode("station"); };
+
+function loadPorts() {
+  api("api/ports").then(function (j) {
+    $("platform").textContent = j.platform + " · Python " + j.python;
+    if (!j.pyserial) note("connMsg", "err", "pyserial fehlt: python -m pip install pyserial (nur für 'Direkt' nötig)");
+    var sel = $("port"); sel.innerHTML = "";
+    if (!j.ports.length) { var o = document.createElement("option"); o.textContent = "kein Port gefunden"; o.value = ""; sel.appendChild(o); }
+    j.ports.forEach(function (p) {
+      var o = document.createElement("option"); o.value = p.device;
+      o.textContent = p.device + (p.servo_adapter ? "  · Servo-Adapter" : "") + (p.serial ? "  · " + p.serial : "");
+      sel.appendChild(o);
+    });
+  });
+}
+$("refresh").onclick = loadPorts;
+
+$("connect").onclick = function () {
+  var b = $("connect"); b.disabled = true; note("connMsg", "", "");
+  var body = mode === "direct" ? {mode: "direct", device: $("port").value} : {mode: "station", url: $("url").value};
+  api("api/connect", body).then(function () { tick(); })
+    .catch(function (e) { note("connMsg", "err", e.message); })
+    .then(function () { b.disabled = false; });
+};
+$("disconnect").onclick = function () { api("api/disconnect", {}).then(tick); };
+
+$("prepare").onclick = function () {
+  var b = $("prepare"); b.disabled = true; note("prepMsg", "", "");
+  api("api/prepare", {}).then(function () { note("prepMsg", "ok", "Motoren sind kraftlos, Offsets auf 0. Jetzt Gelenke abfahren."); })
+    .catch(function (e) { note("prepMsg", "err", e.message); })
+    .then(function () { b.disabled = false; });
+};
+
+function finish(path, label) {
+  note("finMsg", "", "");
+  api(path, {}).then(function (j) { done(j); }).catch(function (e) {
+    if (e.kind === "warnung" && confirm("Nicht alle Gelenke sind vollständig:\n\n" + e.message.split("; ").join("\n") + "\n\nTrotzdem " + label + "?")) {
+      api(path, {force: true}).then(done).catch(function (e2) { note("finMsg", "err", e2.message); });
+    } else if (e.kind !== "warnung") { note("finMsg", "err", e.message); }
+  });
+  function done(j) {
+    note("finMsg", "ok", j.file ? "Gespeichert: " + j.file : "In der Station eingefroren (" + j.motoren + " Motoren). Die IK-API kann den Arm jetzt nutzen.");
+    loadFiles();
+  }
+}
+$("save").onclick = function () { finish("api/save", "speichern"); };
+$("freeze").onclick = function () {
+  if (confirm("Kalibrierung in der Station einfrieren? Die Station schreibt dabei die neuen Offsets in die Servos.")) finish("api/freeze", "einfrieren");
+};
+
+function loadFiles() {
+  api("api/saved").then(function (list) {
+    var ul = $("files"); ul.innerHTML = "";
+    if (!list.length) { ul.innerHTML = '<li class="status">Noch keine.</li>'; return; }
+    list.forEach(function (f) {
+      var li = document.createElement("li");
+      li.innerHTML = '<span><span class="mono">' + esc(f.file) + '</span><br><span class="status">Bus ' + esc(f.bus_serial) + " · " + f.motoren + " Motoren</span></span>";
+      if (state && state.mode === "station") {
+        var b = document.createElement("button"); b.className = "small"; b.textContent = "In Station übernehmen";
+        b.onclick = function () {
+          if (!confirm("Datei " + f.file + " in der Station einfrieren?")) return;
+          api("api/freeze", {file: f.file}).then(function (j) { note("finMsg", "ok", "Aus Datei eingefroren (" + j.motoren + " Motoren)."); })
+            .catch(function (e) {
+              if (e.kind === "warnung" && confirm(e.message + "\n\nTrotzdem übernehmen?")) {
+                api("api/freeze", {file: f.file, force: true}).then(function (j) { note("finMsg", "ok", "Aus Datei eingefroren (" + j.motoren + " Motoren)."); })
+                  .catch(function (e2) { note("finMsg", "err", e2.message); });
+              } else if (e.kind !== "warnung") { note("finMsg", "err", e.message); }
+            });
+        };
+        li.appendChild(b);
+      }
+      ul.appendChild(li);
+    });
+  });
+}
+
+function deg(steps) { return (steps * 360 / 4096).toFixed(0) + "°"; }
+
+function renderJoints(s) {
+  var tb = $("joints"), now = Date.now(), ok = 0;
+  if (tb.children.length !== s.motors.length) {
+    tb.innerHTML = "";
+    s.motors.forEach(function (m) {
+      var tr = document.createElement("tr"); tr.id = "j" + m.id;
+      tr.innerHTML = '<td><b>' + m.id + '</b> <span class="status">' + esc(m.name) + '</span></td>' +
+        '<td style="width:34%"><div class="bar"><div class="rng"></div><div class="mk"></div></div></td>' +
+        '<td class="col-pos mono"></td><td class="mono span"></td><td class="col-volt mono volt"></td><td class="st"></td>' +
+        '<td><button class="small">Neu</button></td>';
+      tr.querySelector("button").onclick = function () { api("api/reset_joint", {id: m.id}); };
+      tb.appendChild(tr);
+    });
+  }
+  s.motors.forEach(function (m) {
+    var tr = $("j" + m.id), t = m.track;
+    if (m.position != null && prevPos[m.id] != null) {
+      var d = Math.abs(m.position - prevPos[m.id]); if (d > 2048) d = 4096 - d;
+      if (d > 6) movingUntil[m.id] = now + 600;
+    }
+    prevPos[m.id] = m.position;
+    tr.classList.toggle("moving", (movingUntil[m.id] || 0) > now);
+    var rng = tr.querySelector(".rng"), mk = tr.querySelector(".mk");
+    var good = t && t.span >= s.min_span;
+    if (t) {
+      var c = (t.lo + t.hi) / 2, x = function (v) { return Math.max(0, Math.min(100, (v - c + 2048) / 4096 * 100)); };
+      rng.style.left = x(t.lo) + "%"; rng.style.width = (x(t.hi) - x(t.lo)) + "%";
+      rng.classList.toggle("ok", !!good); mk.style.left = x(t.acc) + "%"; mk.style.display = "";
+    } else {
+      rng.style.width = "0"; mk.style.display = m.position == null ? "none" : ""; mk.style.left = (m.position / 4096 * 100) + "%";
+    }
+    tr.children[2].textContent = m.position == null ? "–" : m.position;
+    tr.querySelector(".span").textContent = t ? deg(t.span) : "–";
+    tr.querySelector(".volt").textContent = m.voltage == null ? "–" : m.voltage.toFixed(1) + " V";
+    var st = tr.querySelector(".st");
+    if (m.error) st.innerHTML = '<span class="badge warn">keine Antwort</span>';
+    else if (!s.prepared) st.innerHTML = m.frozen ? '<span class="badge ok">Station: kalibriert</span>' : '<span class="badge todo">wartet</span>';
+    else if (t && t.span > 4000) st.innerHTML = '<span class="badge warn">dreht durch</span>';
+    else if (good) { st.innerHTML = '<span class="badge ok">✔ erfasst</span>'; ok++; }
+    else st.innerHTML = '<span class="badge todo">bewegen</span>';
+  });
+  $("progress").textContent = s.prepared ? "– " + ok + " / " + s.motors.length + " erfasst" : "";
+}
+
+function tick() {
+  return api("api/state").then(function (s) {
+    var hadMode = state && state.mode; state = s;
+    var connected = !!s.mode;
+    $("connect").classList.toggle("hide", connected);
+    $("disconnect").classList.toggle("hide", !connected);
+    $("s1").classList.toggle("done", connected);
+    $("connInfo").textContent = connected
+      ? (s.mode === "station" ? "Station" : "USB") + " · Bus " + s.bus_serial + " · " + s.motors.length + " Motoren" + (s.age_ms != null && s.age_ms > 1500 ? " · keine aktuellen Daten!" : "")
+      : "";
+    $("s2").classList.toggle("disabled", !connected);
+    $("s2").classList.toggle("done", s.prepared);
+    $("s3").classList.toggle("disabled", !s.prepared);
+    $("s4").classList.toggle("disabled", !s.prepared);
+    $("freeze").classList.toggle("hide", s.mode !== "station");
+    $("finishHint").textContent = s.mode === "station"
+      ? "„Einfrieren“ übergibt die Bereiche an die Station (wie dort „Freeze“). Speichern legt zusätzlich eine Datei an."
+      : "Die Datei kann später auf einem Rechner mit Station (macOS/Jetson) übernommen werden.";
+    if (s.message) note("connMsg", "warn", s.message);
+    if (connected) renderJoints(s); else { $("joints").innerHTML = ""; $("progress").textContent = ""; }
+    if ((hadMode || null) !== (s.mode || null)) loadFiles();
+  }).catch(function () { $("connInfo").textContent = "Programm nicht erreichbar – läuft kalibrierung.py noch?"; });
+}
+
+setMode("direct"); loadPorts(); loadFiles();
+(function loop() { tick().then(function () { setTimeout(loop, 120); }, function () { setTimeout(loop, 1000); }); })();
+</script>
+</body>
+</html>

@@ -1,0 +1,30 @@
+import { forwardRef } from 'react';
+import BaseRobotRenderer from '@/st3215/robot-rendering/BaseRobotRenderer';
+import type {
+  BaseRobotRendererRef,
+  St3215RobotRendererProps,
+} from '@/st3215/robot-rendering/types';
+import {
+  resolveSo101MotorMaterialIndex,
+  resolveSo101UrdfPath,
+  so101BasePos,
+  so101BaseRpy,
+} from './config';
+
+const SO101DeviceRenderer = forwardRef<BaseRobotRendererRef, St3215RobotRendererProps>(
+  function SO101DeviceRenderer({ busSerialNumber, bus, role }, ref) {
+    return (
+      <BaseRobotRenderer
+        ref={ref}
+        busSerialNumber={busSerialNumber}
+        bus={bus}
+        urdfPath={resolveSo101UrdfPath(role)}
+        basePos={so101BasePos}
+        baseRpy={so101BaseRpy}
+        resolveMotorMaterialIndex={resolveSo101MotorMaterialIndex}
+      />
+    );
+  },
+);
+
+export default SO101DeviceRenderer;

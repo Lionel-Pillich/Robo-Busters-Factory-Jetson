@@ -8,6 +8,14 @@ mit **JetPack 5/6 (Ubuntu 20.04/22.04)**, z. B. Jetson Orin Nano.
 
 ## Einrichtung (einmalig, auf dem Jetson)
 
+Mit einem einzigen Befehl (prüft System, holt das Repo und startet das Setup):
+
+```bash
+bash <(curl -sL https://raw.githubusercontent.com/Lionel-Pillich/Robo-Busters-Factory-Jetson/main/install.sh)
+```
+
+Oder klassisch Schritt für Schritt:
+
 ```bash
 git clone https://github.com/Lionel-Pillich/Robo-Busters-Factory-Jetson.git
 cd Robo-Busters-Factory-Jetson

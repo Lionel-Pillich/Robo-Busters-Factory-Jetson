@@ -9,6 +9,15 @@
       "branch": "main",
       "builtin": true
     },
+    "clef-controller": {
+      "title": "Clef Decision-Model Controller (Web-UI :8050)",
+      "description": "Multimodale Entscheidungs-App mit Cloudflare @cf/cloudflare/clef (Dry-Run & Live).",
+      "workdir": ".",
+      "command": "python3 -u apps/clef_controller.py --web 8050",
+      "git_url": "",
+      "branch": "",
+      "builtin": true
+    },
     "example-observe": {
       "title": "Beispiel: Zelle & Arme auslesen",
       "description": "Liest Zell-Beschreibung und aktuelle TCP-Positionen aller Arme (Read-Only).",

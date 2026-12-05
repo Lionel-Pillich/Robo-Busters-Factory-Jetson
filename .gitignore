@@ -9,3 +9,5 @@ __pycache__/
 station/station_data/
 gateway/config.json
 .DS_Store
+
+apps/.clef.env

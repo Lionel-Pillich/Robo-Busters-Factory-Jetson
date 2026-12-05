@@ -63,11 +63,14 @@ Alle Dienste lauschen nur lokal, ins Netzwerk geht nur das Gateway:
 liegen gemeinsam für das Team in `gateway/tasks.sqlite3`. Der Assistent kann Vorschläge
 ins Aufgabenfeld schreiben. Das Team bestätigt sie über **Aufgabe speichern**.
 
-1. In [ElevenLabs Agents](https://elevenlabs.io/app/agents) einen Agenten mit Deutsch als
-   Gesprächssprache anlegen, **Authentication** aktivieren und die Agent-ID kopieren.
+1. In [ElevenLabs Agents](https://elevenlabs.io/app/agents) einen Agenten anlegen,
+   die gewünschte Gesprächssprache wählen und die Agent-ID kopieren.
 2. Auf dem Jetson im Projektordner `python3 gateway/gateway.py --configure-voice` ausführen.
-   Agent-ID und ElevenLabs-API-Schlüssel eingeben. Der Gateway liest beide aus der lokalen
-   `gateway/voice.json` und stellt dem Browser eine temporäre Gesprächs-URL aus.
+   Für einen privaten Agenten **Authentication** aktivieren und `private` wählen.
+   Der API-Schlüssel braucht **ElevenAgents → Write** für die temporäre Gesprächs-URL.
+   Für einen öffentlichen Agenten ist `public` die passende Einstellung. Das Gateway
+   gibt die Agent-ID an den Browser weiter. Bei deaktivierter Authentifizierung ist
+   der Agent mit seiner ID auch außerhalb des Sprachstudios erreichbar.
 3. Damit der Agent Aufgaben vorschlagen kann, im ElevenLabs-Agenten ein **Client Tool**
    namens `propose_task` mit einem erforderlichen String-Parameter `description` anlegen
    und **Wait for response** aktivieren. Den Agenten anschließend veröffentlichen.
@@ -75,10 +78,10 @@ ins Aufgabenfeld schreiben. Das Team bestätigt sie über **Aufgabe speichern**.
 
    Als Beschreibung für das Tool und Leitlinie für den Agenten eignet sich:
 
-   > Sprich Deutsch. Wenn jemand eine konkrete Aufgabe für die Roboterstation nennt,
-   > fasse sie in einem kurzen Satz zusammen und rufe `propose_task` auf. Sage, dass
-   > der Vorschlag im Studio geprüft und gespeichert werden kann. Gespeicherte Aufgaben
-   > sind vorgemerkt. Behaupte keine Beobachtungen zur Station und keine ausgeführten Bewegungen.
+   > Speak English. When the user requests a concrete robot task, summarize the desired outcome
+   > in a short sentence and call `propose_task`. Tell the user they can review and save
+   > the proposal in the studio. Saved tasks are queued for later execution. Report only
+   > confirmed information about the station and task progress.
 
 Für das Mikrofon braucht der Browser HTTPS oder `localhost`. Für Zugriffe im Tailnet
 `GATEWAY_REQUIRE_AUTH=1` in `config.env` setzen und das Gateway neu starten, bevor

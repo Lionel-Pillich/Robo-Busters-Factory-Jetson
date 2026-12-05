@@ -23,25 +23,39 @@ JSON_TYPE = "application/json; charset=utf-8"
 
 def configure_voice():
     agent_id = input("ElevenLabs Agent-ID: ").strip()
-    api_key = getpass.getpass("ElevenLabs API-Schlüssel: ").strip()
-    if not agent_id or not api_key:
-        raise SystemExit("Agent-ID und API-Schlüssel sind erforderlich.")
-    write_voice_config(agent_id, api_key)
+    if not agent_id:
+        raise SystemExit("Die Agent-ID ist erforderlich.")
+    mode = input("Agent-Zugang [private/public, Standard private]: ").strip().lower() or "private"
+    if mode == "public":
+        write_voice_config(agent_id)
+    elif mode == "private":
+        api_key = getpass.getpass("ElevenLabs API-Schlüssel: ").strip()
+        if not api_key:
+            raise SystemExit("Für private Agenten ist ein API-Schlüssel erforderlich.")
+        write_voice_config(agent_id, api_key)
+    else:
+        raise SystemExit("Gültige Optionen sind private und public.")
 
 
-def write_voice_config(agent_id, api_key):
+def write_voice_config(agent_id, api_key=None):
+    config = {"agent_id": agent_id}
+    if api_key:
+        config["api_key"] = api_key
+    else:
+        config["mode"] = "public"
     temporary = VOICE_CONFIG.with_suffix(".tmp")
     fd = os.open(str(temporary), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w") as stream:
         os.fchmod(stream.fileno(), 0o600)
-        json.dump({"agent_id": agent_id, "api_key": api_key}, stream)
+        json.dump(config, stream)
     temporary.replace(VOICE_CONFIG)
 
 
 def voice_config():
     try:
         config = json.loads(VOICE_CONFIG.read_text(encoding="utf-8"))
-        return config if config.get("api_key") and config.get("agent_id") else None
+        if config.get("agent_id") and (config.get("mode") == "public" or config.get("api_key")):
+            return config
     except (OSError, ValueError, AttributeError):
         return None
 
@@ -130,6 +144,8 @@ async def handle(path, method, headers, reader, writer, respond, get_header, voi
         config = voice_config()
         if not config:
             return await reply("503 Service Unavailable", {"error": "ElevenLabs ist noch nicht eingerichtet."})
+        if config.get("mode") == "public":
+            return await reply("200 OK", {"agent_id": config["agent_id"]})
         if voice_slots.locked():
             return await reply("429 Too Many Requests", {"error": "Bitte versuche es gleich noch einmal."})
         try:

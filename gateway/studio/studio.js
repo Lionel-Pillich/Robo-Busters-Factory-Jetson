@@ -80,9 +80,9 @@ async function start(textOnly) {
   mode = undefined;
   try {
     const { Conversation } = await import(sdk);
-    const { signed_url: signedUrl } = await api("session", {});
+    const { signed_url: signedUrl, agent_id: agentId } = await api("session", {});
     const next = await Conversation.startSession({
-      signedUrl,
+      ...(signedUrl ? { signedUrl } : { agentId }),
       connectionType: "websocket",
       textOnly,
       clientTools: { propose_task: proposeTask },
@@ -193,7 +193,7 @@ taskForm.addEventListener("submit", async (event) => {
 api("status").then((data) => {
   configured = data.voice_configured;
   voiceState = configured ? "Bereit" : "ElevenLabs fehlt";
-  report("voice-help", !configured ? "Der Server braucht eine ElevenLabs Agent-ID und einen API-Schlüssel."
+  report("voice-help", !configured ? "Auf dem Server ist noch kein ElevenLabs-Agent eingerichtet."
     : !canSpeak ? "Öffne das Studio über HTTPS, um das Mikrofon zu verwenden. Textchat ist verfügbar." : "");
 }).catch((error) => {
   voiceState = "Status nicht verfügbar";

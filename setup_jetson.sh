@@ -1,13 +1,15 @@
 #!/bin/bash
 # Einmalige Einrichtung auf dem Jetson (Ubuntu 20.04/22.04, JetPack 5/6, aarch64).
-# Aufruf:  ./setup_jetson.sh            alles
-#          ./setup_jetson.sh station    nur Station neu bauen
+# Aufruf:  ./setup_jetson.sh            alles (System + Station + RUA + Passwort)
+#          ./setup_jetson.sh rua        nur RUA (ROS 2 Jazzy + MoveIt 2 + Kalibrierungen)
+#          ./setup_jetson.sh station    nur NormaCore Station neu bauen
+#          ./setup_jetson.sh python     nur Legacy-Python-Umgebung (Kalibrierung/RealSense/IK)
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"; cd "$ROOT"; source config.env
 STEP="${1:-all}"
 log(){ echo -e "\n\033[1;34m==> $*\033[0m"; }
 [ "$(uname -m)" = aarch64 ] || echo "Warnung: kein aarch64 ($(uname -m)) - gedacht fuer Jetson."
-mkdir -p vendor bin logs
+mkdir -p vendor bin logs apps
 
 pakete(){
   log "Systempakete"
@@ -24,7 +26,15 @@ pakete(){
 
 uv_install(){
   command -v uv >/dev/null || [ -x "$HOME/.local/bin/uv" ] || { log "uv installieren"; curl -LsSf https://astral.sh/uv/install.sh | sh; }
-  export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
+  export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$HOME/.pixi/bin:$PATH"
+}
+
+pixi_install(){
+  if ! command -v pixi >/dev/null && [ ! -x "$HOME/.pixi/bin/pixi" ]; then
+    log "pixi installieren"
+    curl -fsSL https://pixi.sh/install.sh | sh
+  fi
+  export PATH="$HOME/.pixi/bin:$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
 }
 
 norma(){
@@ -45,9 +55,61 @@ station(){
   log "Station gebaut: bin/station"
 }
 
+rua_setup(){
+  pixi_install
+  log "RUA holen ($RUA_REPO @ $RUA_COMMIT)"
+  if [ ! -d vendor/rua/.git ]; then
+    git clone --recurse-submodules "$RUA_REPO" vendor/rua
+  fi
+  git -C vendor/rua fetch -q origin
+  git -C vendor/rua checkout -q "$RUA_COMMIT"
+  git -C vendor/rua submodule update --init --recursive
+
+  # ARM64 (Jetson) in pixi.toml aktivieren, falls noch nicht vorhanden
+  if ! grep -q 'linux-aarch64' vendor/rua/pixi.toml; then
+    log "pixi.toml fuer Jetson (linux-aarch64) freischalten"
+    python3 - <<'PY'
+from pathlib import Path
+p = Path("vendor/rua/pixi.toml")
+txt = p.read_text()
+txt = txt.replace('platforms = ["linux-64"]', 'platforms = ["linux-64", "linux-aarch64"]')
+p.write_text(txt)
+PY
+  fi
+
+  # Unsere gebaute ARM64-Station in vendor/rua/bin/station verlinken
+  if [ -x "$ROOT/bin/station" ]; then
+    mkdir -p vendor/rua/bin
+    ln -sf "$ROOT/bin/station" vendor/rua/bin/station
+  fi
+
+  log "RUA pixi-Umgebung installieren (ROS 2 Jazzy + MoveIt 2 + RealSense)"
+  ( cd vendor/rua && pixi install )
+
+  log "RUA ROS-2-Pakete bauen (colcon build)"
+  ( cd vendor/rua && pixi run build )
+
+  # Arm-Kalibrierungen aus RUA nach ~/.rua/calib uebernehmen (ohne bestehende zu ueberschreiben)
+  if [ -d vendor/rua/config/calib ]; then
+    log "Arm-Kalibrierungen nach ~/.rua/calib kopieren"
+    mkdir -p "$HOME/.rua/calib"
+    for d in vendor/rua/config/calib/*; do
+      [ -d "$d" ] || continue
+      name="$(basename "$d")"
+      if [ ! -d "$HOME/.rua/calib/$name" ]; then
+        cp -R "$d" "$HOME/.rua/calib/$name"
+        echo "  kopiert: ~/.rua/calib/$name"
+      else
+        echo "  vorhanden (behalten): ~/.rua/calib/$name"
+      fi
+    done
+  fi
+  log "RUA bereit."
+}
+
 python_envs(){
   uv_install
-  log "Python-Umgebung Kalibrierung + RealSense"
+  log "Python-Umgebung Kalibrierung + RealSense (Legacy)"
   [ -x .venv/bin/python ] || uv venv --python 3.12 --system-site-packages .venv
   uv pip install --python .venv/bin/python -r kalibrierung/requirements.txt numpy Pillow
   if .venv/bin/python -c "import pyrealsense2" 2>/dev/null || uv pip install --python .venv/bin/python pyrealsense2; then
@@ -81,9 +143,10 @@ passwort(){
 
 case "$STEP" in
   station) norma; station ;;
+  rua)     rua_setup; passwort ;;
   python)  norma; python_envs ;;
-  all)     pakete; norma; station; python_envs; passwort
+  all)     pakete; norma; station; rua_setup; passwort
            log "Fertig. Einmal ab- und wieder anmelden (Gruppen), dann ./start.sh"
            echo "Autostart beim Einschalten: sudo ./jetson/autostart_einrichten.sh" ;;
-  *) echo "Unbekannt: $STEP (all|station|python)"; exit 1 ;;
+  *) echo "Unbekannt: $STEP (all|rua|station|python)"; exit 1 ;;
 esac

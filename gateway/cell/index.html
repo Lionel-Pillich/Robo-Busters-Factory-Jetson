@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Robo Busters Zelle — Team-Steuerung</title>
+<style>
+:root{--bg:#f5f6f8;--card:#fff;--text:#1b1f24;--muted:#616a75;--line:#dde1e6;--accent:#16a34a;--blue:#2563eb;--warn:#d97706;--err:#dc2626}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1318;--card:#171c23;--text:#e7eaee;--muted:#9aa4af;--line:#2a313b}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:1180px;margin:0 auto;padding:20px 16px 48px}
+header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin-bottom:18px}
+h1{font-size:21px;margin:0}
+h2{font-size:16px;margin:0 0 10px}
+.sub{color:var(--muted);font-size:13px;margin:2px 0 0}
+.nav{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.nav a{color:var(--text);text-decoration:none;border:1px solid var(--line);background:var(--card);padding:6px 11px;border-radius:8px;font-size:13px}
+.grid{display:grid;grid-template-columns:1.1fr 1fr;gap:14px}
+@media (max-width:820px){.grid{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+input,select{font:inherit;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--text)}
+button{font:inherit;font-weight:600;padding:8px 13px;border:0;border-radius:8px;cursor:pointer;background:var(--blue);color:#fff}
+button.ok{background:var(--accent)}
+button.warn{background:var(--warn)}
+button.stop{background:var(--err);font-size:15px;padding:10px 18px}
+button.ghost{background:transparent;color:var(--text);border:1px solid var(--line)}
+.badge{display:inline-block;padding:3px 9px;border-radius:999px;font-size:12px;font-weight:600}
+.b-ok{background:#16a34a22;color:#22c55e}
+.b-busy{background:#d9770622;color:#f59e0b}
+.b-err{background:#dc262622;color:#f87171}
+.b-fast{background:#2563eb22;color:#60a5fa}
+.cams{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+@media (max-width:640px){.cams{grid-template-columns:1fr}}
+.cam{border:1px solid var(--line);border-radius:8px;overflow:hidden;background:#000}
+.cam img{width:100%;display:block;aspect-ratio:4/3;object-fit:contain;background:#000}
+.cam div{padding:6px 8px;background:var(--card);font-size:12px;color:var(--muted)}
+pre{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px;overflow:auto;font-size:12px;max-height:220px;margin:8px 0 0}
+.qitem{padding:6px 10px;border:1px solid var(--line);border-radius:8px;margin-top:6px;display:flex;justify-content:space-between;font-size:13px}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1>Robo Busters Zelle (RUA + MoveIt 2)</h1>
+      <p class="sub" id="conn-info">Verbindung wird geprueft …</p>
+    </div>
+    <div class="nav">
+      <a href="/">Station</a>
+      <a href="/studio">Voice Studio</a>
+      <button class="stop" onclick="emergencyStop()">NOT-AUS (STOP)</button>
+    </div>
+  </header>
+
+  <div class="grid">
+    <section class="card">
+      <div class="row" style="justify-content:space-between;margin-bottom:10px">
+        <h2 style="margin:0">Kontroll-Slot (gesamte 3-Arm-Zelle)</h2>
+        <span class="badge b-busy" id="slot-badge">…</span>
+      </div>
+      <div id="slot-info" class="sub" style="margin-bottom:12px">Lade Status …</div>
+
+      <div class="row" style="margin-bottom:10px">
+        <input id="owner" placeholder="Dein Name (z. B. Lionel)" style="flex:1;min-width:150px">
+        <input id="appname" placeholder="App / Zweck" value="web" style="width:130px">
+      </div>
+      <div class="row">
+        <button class="ok" onclick="claimSlot()">Kontrolle uebernehmen / Einreihen</button>
+        <button class="ghost" onclick="releaseSlot(false)">Freigeben</button>
+        <button class="warn" onclick="releaseSlot(true)" title="Falls jemand vergessen hat freizugeben">Force-Release</button>
+      </div>
+      <div id="my-token" class="sub" style="margin-top:10px"></div>
+
+      <h2 style="margin-top:18px">Warteschlange</h2>
+      <div id="queue-list" class="sub">Niemand wartet.</div>
+    </section>
+
+    <section class="card">
+      <div class="row" style="justify-content:space-between;margin-bottom:10px">
+        <h2 style="margin:0">RUA-Status &amp; Arme</h2>
+        <span class="badge b-busy" id="bridge-badge">…</span>
+      </div>
+      <div id="arms-info" class="sub">Pruefe RUA-Bridge …</div>
+
+      <h2 style="margin-top:18px">Apps auf dem Jetson (<code>apps/</code>)</h2>
+      <div class="row">
+        <select id="app-select" style="flex:1"></select>
+        <button class="ok" onclick="startApp()">Starten</button>
+        <button class="warn" onclick="stopApp()">Stoppen</button>
+      </div>
+      <div id="app-status" class="sub" style="margin-top:8px"></div>
+      <pre id="app-log">(noch kein App-Log)</pre>
+    </section>
+  </div>
+
+  <section class="card" style="margin-top:14px">
+    <div class="row" style="justify-content:space-between">
+      <h2 style="margin:0">Live-Kameras (Read-Only — fuer alle sichtbar)</h2>
+      <label class="sub"><input type="checkbox" id="annotate" checked> Annotiert (Boxen &amp; Greifer)</label>
+    </div>
+    <div class="cams">
+      <div class="cam"><img id="cam-orange" alt="Orange Scene"><div id="lbl-orange">orange / scene</div></div>
+      <div class="cam"><img id="cam-so101" alt="SO-101 Scene"><div id="lbl-so101">so101 / scene</div></div>
+    </div>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+let myToken = localStorage.getItem("rbf_cell_token") || "";
+let myTicket = localStorage.getItem("rbf_cell_ticket") || "";
+$("owner").value = localStorage.getItem("rbf_owner") || "";
+$("owner").addEventListener("input", () => localStorage.setItem("rbf_owner", $("owner").value));
+
+(function showConn(){
+  const h = location.hostname;
+  const isFast = h === "192.168.55.1" || h === "localhost" || h === "127.0.0.1";
+  $("conn-info").innerHTML = isFast
+    ? '<span class="badge b-fast">USB-C Fast Connection / Lokal</span> · ' + location.origin
+    : '<span class="badge b-ok">Netzwerk / Tailscale</span> · ' + location.origin;
+})();
+
+async function api(url, opts={}){
+  const headers = Object.assign({"Content-Type":"application/json"}, opts.headers || {});
+  if (myToken) headers["X-Cell-Token"] = myToken;
+  const r = await fetch(url, Object.assign({}, opts, {headers}));
+  const txt = await r.text();
+  try { return {status: r.status, data: JSON.parse(txt)}; } catch { return {status: r.status, data: {error: txt}}; }
+}
+
+async function claimSlot(){
+  const owner = $("owner").value.trim() || "Team";
+  const app = $("appname").value.trim() || "web";
+  const r = await api("/api/cell/claim", {method:"POST", body: JSON.stringify({owner, app, ticket_id: myTicket || null})});
+  if (r.data.granted) {
+    myToken = r.data.token; myTicket = "";
+    localStorage.setItem("rbf_cell_token", myToken);
+    localStorage.removeItem("rbf_cell_ticket");
+  } else if (r.data.queued) {
+    myTicket = r.data.ticket_id;
+    localStorage.setItem("rbf_cell_ticket", myTicket);
+  }
+  refresh();
+}
+
+async function releaseSlot(force){
+  if (force && !confirm("Aktuellen Kontroll-Slot wirklich zwangsweise freigeben?")) return;
+  await api("/api/cell/release", {method:"POST", body: JSON.stringify({token: myToken, force})});
+  myToken = ""; localStorage.removeItem("rbf_cell_token");
+  refresh();
+}
+
+async function emergencyStop(){
+  const r = await api("/api/cell/stop", {method:"POST", body: "{}"});
+  alert(r.data.ok ? "NOT-AUS ausgefuehrt." : ("Not-Aus Fehler: " + (r.data.error || r.status)));
+  refresh();
+}
+
+async function startApp(){
+  const name = $("app-select").value;
+  if (!name) return;
+  const owner = $("owner").value.trim() || "Jetson-App";
+  const r = await api("/api/cell/apps/start", {method:"POST", body: JSON.stringify({name, owner})});
+  if (!r.data.ok) alert(r.data.error || "Konnte App nicht starten");
+  refreshApps();
+}
+
+async function stopApp(){
+  await api("/api/cell/apps/stop", {method:"POST", body: "{}"});
+  refreshApps();
+}
+
+async function refresh(){
+  const r = await api("/api/cell/status");
+  if (!r.data) return;
+  const d = r.data;
+  if (d.free) {
+    $("slot-badge").className = "badge b-ok";
+    $("slot-badge").textContent = "FREI";
+    $("slot-info").textContent = d.reserved_for ? ("Reserviert fuer Warteschlange #1: " + d.reserved_for) : "Kein aktiver Halter — bereit zur Uebernahme.";
+  } else {
+    $("slot-badge").className = "badge b-busy";
+    $("slot-badge").textContent = "BELEGT";
+    $("slot-info").textContent = `Aktiv: ${d.holder.owner} (${d.holder.app}) · noch ${d.holder.remaining_s}s`;
+  }
+  $("my-token").textContent = myToken ? ("Dein aktiver Token: " + myToken.slice(0, 8) + "… (Heartbeat aktiv)") : (myTicket ? "In Warteschlange (Ticket " + myTicket.slice(0, 6) + "…)" : "");
+
+  // Wenn wir in der Warteschlange sind und der Slot frei/fuer uns reserviert ist: automatisch claimen
+  if (myTicket && d.free) {
+    claimSlot();
+  }
+
+  if (d.queue && d.queue.length) {
+    $("queue-list").innerHTML = d.queue.map(q => `<div class="qitem"><span>#${q.position} <b>${q.owner}</b> (${q.app})</span><span>${q.waiting_s}s</span></div>`).join("");
+  } else {
+    $("queue-list").textContent = "Niemand wartet.";
+  }
+
+  const b = d.bridge || {};
+  if (b.connected) {
+    $("bridge-badge").className = "badge b-ok";
+    $("bridge-badge").textContent = "VERBUNDEN";
+    $("arms-info").textContent = "Arme: " + (b.arms || []).join(", ");
+  } else {
+    $("bridge-badge").className = "badge b-err";
+    $("bridge-badge").textContent = "NICHT BEREIT";
+    $("arms-info").textContent = b.error || "RUA-Bridge oder `rua serve` laeuft noch nicht.";
+  }
+}
+
+async function refreshApps(){
+  const r = await api("/api/cell/apps");
+  const d = r.data || {};
+  const sel = $("app-select");
+  const cur = sel.value;
+  sel.innerHTML = (d.apps || []).map(a => `<option value="${a}">${a}</option>`).join("") || '<option value="">(keine Apps in apps/)</option>';
+  if (cur && (d.apps || []).includes(cur)) sel.value = cur;
+  $("app-status").textContent = d.running ? (d.running.running ? `Laeuft: ${d.running.name} (PID ${d.running.pid})` : `Beendet: ${d.running.name} (Code ${d.running.returncode})`) : "Keine App aktiv.";
+  $("app-log").textContent = d.log_tail || "(noch kein App-Log)";
+}
+
+function refreshCams(){
+  const ann = $("annotate").checked ? "1" : "0";
+  const t = Date.now();
+  $("cam-orange").src = `/api/cell/image/orange/scene.jpg?annotate=${ann}&t=${t}`;
+  $("cam-so101").src = `/api/cell/image/so101/scene.jpg?annotate=${ann}&t=${t}`;
+}
+
+setInterval(() => {
+  if (myToken) api("/api/cell/heartbeat", {method:"POST", body: JSON.stringify({token: myToken})});
+}, 30000);
+setInterval(refresh, 2500);
+setInterval(refreshApps, 4000);
+setInterval(refreshCams, 1500);
+refresh(); refreshApps(); refreshCams();
+</script>
+</body>
+</html>

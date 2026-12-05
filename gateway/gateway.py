@@ -31,6 +31,7 @@ import sys
 import time
 from urllib.parse import parse_qs, quote, urlsplit
 
+import cell_service
 import studio_service
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -195,9 +196,10 @@ async def pipe(reader, writer):
 
 
 class Gateway(object):
-    def __init__(self, auth, require_auth=False):
+    def __init__(self, auth, require_auth=False, port=8889):
         self.auth = auth
         self.require_auth = require_auth
+        self.port = port
         self.voice_slots = asyncio.Semaphore(4)
 
     async def handle(self, reader, writer):
@@ -235,6 +237,10 @@ class Gateway(object):
             if method == "GET" and "text/html" in accept:
                 return await respond(writer, "302 Found", extra=[("Location", "/login?next=" + quote(target, safe=""))])
             return await respond(writer, "401 Unauthorized", '{"error": "Anmeldung noetig"}', "application/json")
+
+        if path == "/cell" or path.startswith("/cell/") or path.startswith("/api/cell/"):
+            return await cell_service.handle(path, target, method, headers, reader, writer,
+                                             respond, get_header, gateway_port=self.port)
 
         if path == "/studio" or path.startswith("/studio/"):
             return await studio_service.handle(path, method, headers, reader, writer,
@@ -319,7 +325,7 @@ def main():
     cfg = load_config()
     if not cfg:
         sys.exit("Noch kein Passwort gesetzt: python gateway.py --set-password")
-    gw = Gateway(Auth(cfg), require_auth=args.require_auth)
+    gw = Gateway(Auth(cfg), require_auth=args.require_auth, port=args.port)
     loop = asyncio.get_event_loop()
     server = loop.run_until_complete(asyncio.start_server(gw.handle, args.host, args.port))
     print("Gateway laeuft auf http://%s:%d (Strg+C beendet)" % (args.host, args.port))

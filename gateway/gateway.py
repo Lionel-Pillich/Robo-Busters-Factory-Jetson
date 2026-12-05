@@ -3,6 +3,7 @@
 
 Alle Dienste lauschen nur lokal (127.0.0.1). Dieses Gateway ist der einzige Zugang aus dem Netzwerk:
 
+  http://<ip>:8889/studio/       -> Sprachstudio und Aufgabenliste
   http://<ip>:8889/              -> Station (Weboberflaeche + WebSocket /api)   127.0.0.1:18889
   http://<ip>:8889/realsense/    -> RealSense-Dienst                            127.0.0.1:8030
   http://<ip>:8889/kalibrierung/ -> Kalibrier-Oberflaeche                       127.0.0.1:8090
@@ -29,6 +30,8 @@ import secrets
 import sys
 import time
 from urllib.parse import parse_qs, quote, urlsplit
+
+import studio_service
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CONFIG = os.path.join(HERE, "config.json")
@@ -192,8 +195,10 @@ async def pipe(reader, writer):
 
 
 class Gateway(object):
-    def __init__(self, auth):
+    def __init__(self, auth, require_auth=False):
         self.auth = auth
+        self.require_auth = require_auth
+        self.voice_slots = asyncio.Semaphore(4)
 
     async def handle(self, reader, writer):
         try:
@@ -221,7 +226,7 @@ class Gateway(object):
             return await respond(writer, "302 Found", extra=[
                 ("Location", "/login"), ("Set-Cookie", "%s=; Path=/; Max-Age=0" % COOKIE)])
 
-        authed = local or self.auth.check_cookie(get_cookie(headers, COOKIE) or "")
+        authed = (local and not self.require_auth) or self.auth.check_cookie(get_cookie(headers, COOKIE) or "")
         if not authed:
             basic = get_header(headers, "Authorization")
             authed = bool(basic and basic.lower().startswith("basic ") and self.auth.check_basic(basic))
@@ -230,6 +235,10 @@ class Gateway(object):
             if method == "GET" and "text/html" in accept:
                 return await respond(writer, "302 Found", extra=[("Location", "/login?next=" + quote(target, safe=""))])
             return await respond(writer, "401 Unauthorized", '{"error": "Anmeldung noetig"}', "application/json")
+
+        if path == "/studio" or path.startswith("/studio/"):
+            return await studio_service.handle(path, method, headers, reader, writer,
+                                               respond, get_header, self.voice_slots)
 
         for prefix, host, port, strip in ROUTES:
             if path + "/" == prefix:          # /kalibrierung -> /kalibrierung/
@@ -283,9 +292,15 @@ def main():
     ap = argparse.ArgumentParser(description="Passwort-Gateway")
     ap.add_argument("--host", default="0.0.0.0")
     ap.add_argument("--port", type=int, default=8889)
+    ap.add_argument("--require-auth", action="store_true", help="Auch über Loopback anmelden (HTTPS-Proxy)")
+    ap.add_argument("--configure-voice", action="store_true", help="ElevenLabs-Verbindung einrichten")
     ap.add_argument("--set-password", action="store_true")
     ap.add_argument("--password-file", help="Passwort aus Datei lesen (mit --set-password)")
     args = ap.parse_args()
+
+    if args.configure_voice:
+        studio_service.configure_voice()
+        return
 
     if args.set_password:
         if args.password_file:
@@ -304,7 +319,7 @@ def main():
     cfg = load_config()
     if not cfg:
         sys.exit("Noch kein Passwort gesetzt: python gateway.py --set-password")
-    gw = Gateway(Auth(cfg))
+    gw = Gateway(Auth(cfg), require_auth=args.require_auth)
     loop = asyncio.get_event_loop()
     server = loop.run_until_complete(asyncio.start_server(gw.handle, args.host, args.port))
     print("Gateway laeuft auf http://%s:%d (Strg+C beendet)" % (args.host, args.port))

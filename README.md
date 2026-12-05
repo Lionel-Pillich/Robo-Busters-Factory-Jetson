@@ -52,9 +52,46 @@ Alle Dienste lauschen nur lokal, ins Netzwerk geht nur das Gateway:
 | Pfad im Gateway | Dienst | lokaler Port |
 |---|---|---|
 | `/` | Station + Viewer (Arme, USB-Kameras) | 18889 |
+| `/studio/` | Sprachstudio und Aufgabenliste | Gateway |
 | `/ik/` | IK-API (ElRobot) | 8020 |
 | `/kalibrierung/` | Kalibrier-Oberfläche | 8090 |
 | `/realsense/`, `/realsense2/` | RealSense 1 und 2 | 8030, 8031 |
+
+## Sprachstudio mit ElevenLabs
+
+`/studio/` ist über die bestehende Gateway-Anmeldung erreichbar. Gespeicherte Aufgaben
+liegen gemeinsam für das Team in `gateway/tasks.sqlite3`. Der Assistent kann Vorschläge
+ins Aufgabenfeld schreiben. Das Team bestätigt sie über **Aufgabe speichern**.
+
+1. In [ElevenLabs Agents](https://elevenlabs.io/app/agents) einen Agenten mit Deutsch als
+   Gesprächssprache anlegen, **Authentication** aktivieren und die Agent-ID kopieren.
+2. Auf dem Jetson im Projektordner `python3 gateway/gateway.py --configure-voice` ausführen.
+   Agent-ID und ElevenLabs-API-Schlüssel eingeben. Der Gateway liest beide aus der lokalen
+   `gateway/voice.json` und stellt dem Browser eine temporäre Gesprächs-URL aus.
+3. Damit der Agent Aufgaben vorschlagen kann, im ElevenLabs-Agenten ein **Client Tool**
+   namens `propose_task` mit einem erforderlichen String-Parameter `description` anlegen
+   und **Wait for response** aktivieren. Den Agenten anschließend veröffentlichen.
+   [ElevenLabs-Dokumentation zu Client Tools](https://elevenlabs.io/docs/eleven-agents/customization/tools/client-tools)
+
+   Als Beschreibung für das Tool und Leitlinie für den Agenten eignet sich:
+
+   > Sprich Deutsch. Wenn jemand eine konkrete Aufgabe für die Roboterstation nennt,
+   > fasse sie in einem kurzen Satz zusammen und rufe `propose_task` auf. Sage, dass
+   > der Vorschlag im Studio geprüft und gespeichert werden kann. Gespeicherte Aufgaben
+   > sind vorgemerkt. Behaupte keine Beobachtungen zur Station und keine ausgeführten Bewegungen.
+
+Für das Mikrofon braucht der Browser HTTPS oder `localhost`. Für Zugriffe im Tailnet
+`GATEWAY_REQUIRE_AUTH=1` in `config.env` setzen und das Gateway neu starten, bevor
+Tailscale Serve eingerichtet wird. Damit gilt das Team-Passwort auch über den lokalen
+Reverse-Proxy. Bei Standardport:
+
+```bash
+./start.sh
+sudo tailscale serve --bg 8889
+```
+
+Die von Serve ausgegebene HTTPS-Adresse mit `/studio/` öffnen. Über das bisherige
+HTTP-Gateway ist der Textchat verfügbar.
 
 ## Unterschiede zur Mac-Version
 

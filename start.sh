@@ -22,7 +22,9 @@ for SN in ${REALSENSE_SERIALS:-auto}; do
   sleep 8; PORT=$((PORT+1)); N=$((N+1))
 done
 
-( cd gateway && exec python3 gateway.py --port "$GATEWAY_PORT" ) > "$LOG/gateway.log" 2>&1 &
+GATEWAY_ARGS=(--port "$GATEWAY_PORT")
+[ "${GATEWAY_REQUIRE_AUTH:-0}" != 1 ] || GATEWAY_ARGS+=(--require-auth)
+( cd gateway && exec python3 gateway.py "${GATEWAY_ARGS[@]}" ) > "$LOG/gateway.log" 2>&1 &
 sleep 1
 IP=$(hostname -I | awk '{print $1}')
 echo "Gateway: http://localhost:$GATEWAY_PORT   (Team: http://$IP:$GATEWAY_PORT)"

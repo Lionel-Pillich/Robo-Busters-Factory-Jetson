@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#161b18">
+  <title>Robo Busters · Sprachstudio</title>
+  <link rel="stylesheet" href="/studio/studio.css">
+  <script type="module" src="/studio/studio.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/studio/"><span class="mark" aria-hidden="true">RB</span> Robo Busters Factory</a>
+    <nav aria-label="Station">
+      <a aria-current="page" href="/studio/">Sprachstudio</a>
+      <a href="/">Station ↗</a>
+      <a href="/kalibrierung/">Kalibrierung ↗</a>
+    </nav>
+  </header>
+
+  <main>
+    <header class="intro">
+      <h1>Sprachstudio</h1>
+      <p>Sprich mit dem Assistenten und halte Aufgaben für die Roboterstation fest.</p>
+    </header>
+    <div class="workspace">
+      <section class="panel conversation" aria-labelledby="conversation-title">
+        <header class="panel-header">
+          <h2 id="conversation-title">Gespräch</h2>
+          <span class="status" id="status" role="status">Verbindung wird geprüft</span>
+        </header>
+        <div class="transcript" id="transcript" role="log" aria-label="Gesprächsverlauf" tabindex="0">
+          <div class="welcome" id="welcome">
+            <div class="signal" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+            <p>Was möchtest du ausprobieren?</p>
+            <blockquote>„Ich möchte drei bunte Klötze stapeln.“</blockquote>
+          </div>
+        </div>
+        <div class="controls">
+          <p id="voice-help" class="notice" hidden></p>
+          <p id="conversation-error" class="error" role="alert" hidden></p>
+          <div class="actions">
+            <button type="button" class="primary" id="start-voice" disabled>Sprechen</button>
+            <button type="button" id="start-text" disabled>Textchat</button>
+            <button type="button" id="end" hidden>Gespräch beenden</button>
+          </div>
+          <form id="message-form" hidden>
+            <label class="sr-only" for="message">Nachricht</label>
+            <input id="message" maxlength="1000" required placeholder="Nachricht schreiben">
+            <button type="submit">Senden</button>
+          </form>
+          <p class="privacy">Im Gespräch werden deine Eingaben an ElevenLabs übertragen.</p>
+        </div>
+      </section>
+
+      <section class="panel tasks" aria-labelledby="tasks-title">
+        <header class="panel-header">
+          <h2 id="tasks-title">Aufgaben</h2>
+        </header>
+        <div class="task-body">
+          <p class="notice">Gespeicherte Aufgaben sind für die spätere Ausführung vorgemerkt.</p>
+          <form id="task-form">
+            <label for="description" id="task-label">Neue Aufgabe</label>
+            <textarea id="description" required rows="3" maxlength="500" placeholder="Z. B. drei Klötze stapeln"></textarea>
+            <button type="submit">Aufgabe speichern</button>
+          </form>
+          <p id="task-status" class="notice" role="status"></p>
+          <p id="task-error" class="error" role="alert" hidden></p>
+          <h3>Gespeichert</h3>
+          <p id="tasks-empty" class="notice">Aufgaben werden geladen …</p>
+          <ol id="task-list"></ol>
+        </div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

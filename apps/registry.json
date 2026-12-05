@@ -1,0 +1,22 @@
+{
+  "apps": {
+    "rua-kernel": {
+      "title": "RUA Kernel (Atharva)",
+      "description": "Startet den persistenten RUA-Python-Kernel (Port 6022) fuer ./rua py und Claude/Codex Agenten.",
+      "workdir": "vendor/rua",
+      "command": "pixi run kernel",
+      "git_url": "https://github.com/AtharvaBhorpe/rua.git",
+      "branch": "main",
+      "builtin": true
+    },
+    "example-observe": {
+      "title": "Beispiel: Zelle & Arme auslesen",
+      "description": "Liest Zell-Beschreibung und aktuelle TCP-Positionen aller Arme (Read-Only).",
+      "workdir": ".",
+      "command": "python3 -u apps/example_observe.py",
+      "git_url": "",
+      "branch": "",
+      "builtin": true
+    }
+  }
+}

@@ -190,11 +190,57 @@ class SlotManager:
             return False, f"Zelle ist aktuell gesperrt von '{self.holder['owner']}' ({self.holder['app']})."
         return True, None
 
-    # --- Jetson-Apps (apps/*.py) ---
+    # --- Jetson-Apps (apps/registry.json + apps/*.py) ---
+    def _load_registry(self):
+        APPS_DIR.mkdir(parents=True, exist_ok=True)
+        reg_file = APPS_DIR / "registry.json"
+        data = {"apps": {}}
+        if reg_file.exists():
+            try:
+                data = json.loads(reg_file.read_text(encoding="utf-8"))
+            except Exception:
+                data = {"apps": {}}
+        if "apps" not in data or not isinstance(data["apps"], dict):
+            data["apps"] = {}
+        return data
+
+    def _save_registry(self, data):
+        APPS_DIR.mkdir(parents=True, exist_ok=True)
+        (APPS_DIR / "registry.json").write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
     def list_apps(self):
         self._cleanup()
-        APPS_DIR.mkdir(parents=True, exist_ok=True)
-        files = sorted(p.name for p in APPS_DIR.glob("*.py") if not p.name.startswith("_"))
+        reg = self._load_registry()["apps"]
+        items = []
+        seen_py = set()
+        for app_id, meta in sorted(reg.items()):
+            items.append({
+                "id": app_id,
+                "title": meta.get("title") or app_id,
+                "description": meta.get("description") or "",
+                "workdir": meta.get("workdir") or ".",
+                "command": meta.get("command") or "",
+                "git_url": meta.get("git_url") or "",
+                "branch": meta.get("branch") or "main",
+                "builtin": bool(meta.get("builtin")),
+            })
+            cmd = meta.get("command") or ""
+            for p in APPS_DIR.glob("*.py"):
+                if p.name in cmd:
+                    seen_py.add(p.name)
+        for p in sorted(APPS_DIR.glob("*.py")):
+            if p.name.startswith("_") or p.name in seen_py:
+                continue
+            items.append({
+                "id": p.name,
+                "title": p.name,
+                "description": "Lokales Python-Skript in apps/",
+                "workdir": ".",
+                "command": f"python3 -u apps/{p.name}",
+                "git_url": "",
+                "branch": "",
+                "builtin": False,
+            })
         log_tail = ""
         log_file = LOGS_DIR / "app.log"
         if log_file.exists():
@@ -202,21 +248,97 @@ class SlotManager:
                 log_tail = "\n".join(log_file.read_text(errors="replace").splitlines()[-40:])
             except OSError:
                 pass
-        return {"apps": files, "running": self._app_meta, "log_tail": log_tail}
+        return {"apps": items, "running": self._app_meta, "log_tail": log_tail}
+
+    def deploy_app(self, app_id, title="", git_url="", branch="main", command="", description=""):
+        clean = "".join(c for c in (app_id or "").strip().lower() if c.isalnum() or c in "-_")[:40]
+        if not clean:
+            return False, "App-ID darf nur Buchstaben, Ziffern, '-' und '_' enthalten."
+        branch = (branch or "main").strip()
+        git_url = (git_url or "").strip()
+        command = (command or "").strip()
+        if not command:
+            return False, "Bitte einen Start-Befehl angeben (z. B. 'python3 main.py' oder 'pixi run kernel')."
+
+        reg = self._load_registry()
+        existing = reg["apps"].get(clean)
+        if existing and existing.get("workdir") == "vendor/rua":
+            target_dir = ROOT / "vendor" / "rua"
+            workdir = "vendor/rua"
+        else:
+            target_dir = APPS_DIR / clean
+            workdir = f"apps/{clean}" if git_url else "."
+
+        out_log = ""
+        if git_url:
+            try:
+                if (target_dir / ".git").exists():
+                    cp = subprocess.run(
+                        ["git", "-C", str(target_dir), "pull", "--ff-only", "origin", branch],
+                        capture_output=True, text=True, timeout=180,
+                    )
+                else:
+                    target_dir.parent.mkdir(parents=True, exist_ok=True)
+                    cp = subprocess.run(
+                        ["git", "clone", "--recurse-submodules", "-b", branch, git_url, str(target_dir)],
+                        capture_output=True, text=True, timeout=300,
+                    )
+                out_log = (cp.stdout + "\n" + cp.stderr).strip()
+                if cp.returncode != 0:
+                    return False, f"Git-Fehler:\n{out_log[-800:]}"
+            except Exception as e:
+                return False, f"Deploy fehlgeschlagen: {e}"
+
+        reg["apps"][clean] = {
+            "title": (title or clean).strip()[:80],
+            "description": (description or "").strip()[:200],
+            "workdir": workdir,
+            "command": command,
+            "git_url": git_url,
+            "branch": branch,
+            "builtin": bool(existing and existing.get("builtin")),
+        }
+        self._save_registry(reg)
+        return True, {"id": clean, "entry": reg["apps"][clean], "output": out_log[-800:]}
+
+    def delete_app(self, app_id):
+        reg = self._load_registry()
+        entry = reg["apps"].get(app_id)
+        if not entry:
+            return False, f"App '{app_id}' nicht in registry.json gefunden."
+        if entry.get("builtin"):
+            return False, f"App '{app_id}' ist eingebaut und kann nicht geloescht werden."
+        del reg["apps"][app_id]
+        self._save_registry(reg)
+        return True, {"deleted": app_id}
 
     def start_app(self, name, owner="Jetson-App", token=None, gateway_port=8889):
         self._cleanup()
         if self._app_proc and self._app_proc.poll() is None:
             return False, f"Es laeuft bereits eine App ({self._app_meta['name']}). Bitte zuerst stoppen."
-        safe = Path(name).name
-        target = APPS_DIR / safe
-        if not safe.endswith(".py") or not target.is_file():
-            return False, f"App '{safe}' nicht gefunden in apps/."
+
+        reg = self._load_registry()["apps"]
+        if name in reg:
+            entry = reg[name]
+            workdir = (ROOT / entry.get("workdir", ".")).resolve()
+            command = entry.get("command", "").strip()
+            if not workdir.exists():
+                return False, f"Arbeitsverzeichnis '{entry.get('workdir')}' existiert nicht. Erst Setup/Deploy ausfuehren."
+            app_label = name
+            popen_cmd = ["/bin/bash", "-lc", command]
+        else:
+            safe = Path(name).name
+            target = APPS_DIR / safe
+            if not safe.endswith(".py") or not target.is_file():
+                return False, f"App '{name}' nicht gefunden."
+            workdir = ROOT
+            app_label = safe
+            popen_cmd = [sys.executable, "-u", str(target)]
 
         # Slot-Token verwenden oder neu claimen
         use_token = token
         if not use_token:
-            res = self.claim(owner=owner, app=safe, wait=False)
+            res = self.claim(owner=owner, app=app_label, wait=False)
             if not res.get("granted"):
                 return False, "Zelle ist aktuell durch jemand anderen belegt."
             use_token = res["token"]
@@ -228,20 +350,22 @@ class SlotManager:
         LOGS_DIR.mkdir(parents=True, exist_ok=True)
         log_fh = open(LOGS_DIR / "app.log", "wb")
         env = os.environ.copy()
+        home = os.path.expanduser("~")
+        env["PATH"] = f"{home}/.pixi/bin:{home}/.local/bin:{home}/.cargo/bin:" + env.get("PATH", "")
         env["RBF_URL"] = f"http://127.0.0.1:{gateway_port}"
         env["RBF_TOKEN"] = use_token
         env["RBF_OWNER"] = owner
         env["PYTHONPATH"] = str(ROOT / "client") + (":" + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
         self._app_proc = subprocess.Popen(
-            [sys.executable, "-u", str(target)],
-            cwd=str(ROOT),
+            popen_cmd,
+            cwd=str(workdir),
             env=env,
             stdout=log_fh,
             stderr=subprocess.STDOUT,
             start_new_session=True,
         )
         self._app_meta = {
-            "name": safe,
+            "name": app_label,
             "owner": owner,
             "pid": self._app_proc.pid,
             "started_at": time.time(),
@@ -424,5 +548,29 @@ async def handle(path, target, method, headers, reader, writer, respond, get_hea
 
     if path == "/api/cell/apps/stop" and method == "POST":
         return await _json_resp(writer, respond, "200 OK", SLOTS.stop_app())
+
+    if path == "/api/cell/apps/deploy" and method == "POST":
+        raw = await _read_body(reader, headers, get_header)
+        req = json.loads(raw.decode("utf-8") or "{}")
+        ok, res = await asyncio.to_thread(
+            SLOTS.deploy_app,
+            req.get("id", ""),
+            req.get("title", ""),
+            req.get("git_url", ""),
+            req.get("branch", "main"),
+            req.get("command", ""),
+            req.get("description", ""),
+        )
+        if not ok:
+            return await _json_resp(writer, respond, "400 Bad Request", {"ok": False, "error": res})
+        return await _json_resp(writer, respond, "200 OK", {"ok": True, "deploy": res})
+
+    if path == "/api/cell/apps/delete" and method == "POST":
+        raw = await _read_body(reader, headers, get_header)
+        req = json.loads(raw.decode("utf-8") or "{}")
+        ok, res = SLOTS.delete_app(req.get("id", ""))
+        if not ok:
+            return await _json_resp(writer, respond, "400 Bad Request", {"ok": False, "error": res})
+        return await _json_resp(writer, respond, "200 OK", {"ok": True, **res})
 
     return await _json_resp(writer, respond, "404 Not Found", {"error": "Unbekannter Cell-Endpunkt"})

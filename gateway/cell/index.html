@@ -86,12 +86,30 @@ pre{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:
 
       <h2 style="margin-top:18px">Apps auf dem Jetson (<code>apps/</code>)</h2>
       <div class="row">
-        <select id="app-select" style="flex:1"></select>
+        <select id="app-select" style="flex:1" onchange="updateAppDesc()"></select>
         <button class="ok" onclick="startApp()">Starten</button>
         <button class="warn" onclick="stopApp()">Stoppen</button>
       </div>
-      <div id="app-status" class="sub" style="margin-top:8px"></div>
+      <div id="app-desc" class="sub" style="margin-top:6px"></div>
+      <div id="app-status" class="sub" style="margin-top:4px"></div>
       <pre id="app-log">(noch kein App-Log)</pre>
+
+      <details style="margin-top:14px">
+        <summary style="cursor:pointer;font-weight:600;font-size:14px">+ App aus Git-Repo deployen / aktualisieren</summary>
+        <div style="display:grid;gap:8px;margin-top:10px">
+          <div class="row">
+            <input id="dep-id" placeholder="App-ID (z. B. meine-app)" style="flex:1">
+            <input id="dep-branch" placeholder="Branch" value="main" style="width:110px">
+          </div>
+          <input id="dep-git" placeholder="Git-URL (z. B. https://github.com/user/repo.git)">
+          <input id="dep-cmd" placeholder="Start-Befehl (z. B. python3 -u main.py oder pixi run kernel)">
+          <input id="dep-desc" placeholder="Kurzbeschreibung (optional)">
+          <div class="row">
+            <button onclick="deployApp()">Deployen / Pullen</button>
+            <span id="dep-msg" class="sub"></span>
+          </div>
+        </div>
+      </details>
     </section>
   </div>
 
@@ -209,13 +227,40 @@ async function refresh(){
   }
 }
 
+let appsCache = [];
+function updateAppDesc(){
+  const cur = $("app-select").value;
+  const a = appsCache.find(x => x.id === cur);
+  $("app-desc").textContent = a ? ((a.description || "") + (a.command ? `  [${a.command}]` : "")) : "";
+}
+
+async function deployApp(){
+  $("dep-msg").textContent = "Deploy laeuft …";
+  const r = await api("/api/cell/apps/deploy", {method:"POST", body: JSON.stringify({
+    id: $("dep-id").value.trim(),
+    title: $("dep-id").value.trim(),
+    git_url: $("dep-git").value.trim(),
+    branch: $("dep-branch").value.trim() || "main",
+    command: $("dep-cmd").value.trim(),
+    description: $("dep-desc").value.trim(),
+  })});
+  if (r.data && r.data.ok) {
+    $("dep-msg").textContent = "Deploy erfolgreich!";
+    refreshApps();
+  } else {
+    $("dep-msg").textContent = "Fehler: " + ((r.data && r.data.error) || r.status);
+  }
+}
+
 async function refreshApps(){
   const r = await api("/api/cell/apps");
   const d = r.data || {};
+  appsCache = d.apps || [];
   const sel = $("app-select");
   const cur = sel.value;
-  sel.innerHTML = (d.apps || []).map(a => `<option value="${a}">${a}</option>`).join("") || '<option value="">(keine Apps in apps/)</option>';
-  if (cur && (d.apps || []).includes(cur)) sel.value = cur;
+  sel.innerHTML = appsCache.map(a => `<option value="${a.id}">${a.title} (${a.id})</option>`).join("") || '<option value="">(keine Apps)</option>';
+  if (cur && appsCache.some(a => a.id === cur)) sel.value = cur;
+  updateAppDesc();
   $("app-status").textContent = d.running ? (d.running.running ? `Laeuft: ${d.running.name} (PID ${d.running.pid})` : `Beendet: ${d.running.name} (Code ${d.running.returncode})`) : "Keine App aktiv.";
   $("app-log").textContent = d.log_tail || "(noch kein App-Log)";
 }
